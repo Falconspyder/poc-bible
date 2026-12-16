@@ -27,15 +27,15 @@ function statusBar(){
 const last=state.last
 $('#resume').innerHTML=last?'<button onclick="read('+last+')">'+icon('book-open')+'<span><small>Continue reading</small><strong lang=ml>'+ref(last).replace(/ (\d+)$/, '\u00a0$1')+'</strong></span></button>':'<button onclick="progressView()">'+icon('chart-no-axes-column')+'Reading progress</button>'
 $('#count').textContent=Object.keys(done).length+' / '+total+' read'
-$('#sync').innerHTML=icon(stored&&shell?'cloud-check':'download')+(failed?'Retry download':stored&&shell?'Offline ready':full?'Offline options':'Loading books…')
+if($('#sync'))$('#sync').innerHTML=icon(stored&&shell?'cloud-check':'download')+(failed?'Retry download':stored&&shell?'Offline ready':full?'Offline options':'Loading books…')
 draw()
 }
 function progressView(){panel('Reading progress','<p>'+Object.keys(done).length+' of '+total+' chapters marked as read on this device.</p>'+order.map(i=>{
 let count=Object.keys(done).filter(k=>k.startsWith(i+',')).length
 return '<button class=saved onclick="chapters('+i+')">'+name(i)+' · '+count+' / '+books[i][2]+'<progress value="'+count+'" max="'+books[i][2]+'"></progress></button>'}).join(''))}
-function offline(){if(failed)loadBible();panel('Offline reading','<p id=report></p><p>Text comes from <a href="https://github.com/jjkavalam/holy_bible" target="_blank" rel="noopener">jjkavalam / holy_bible</a>. This independent edition follows its chapter numbering. Esther 22 is empty in the source and is excluded.</p><p>Notes, highlights, bookmarks and progress stay in this browser. Clearing site data removes them. Audio needs internet.</p><label>Import holy_bible.json<input type=file accept=".json" onchange="if(this.files.length)loadBible(this.files[0])"></label><button class=primary onclick="installApp()">Install app</button> <button class=plain onclick="loadBible()">Retry download</button>');report()}
+function offline(){panel('Instructions','<section class="helpPanel"><h3>Offline reading</h3><strong id=sync></strong><p id=report role=status></p><h3>Install the app</h3><p>On Android or desktop, tap Install app or use the Chrome menu. On iPhone or iPad, open Safari, tap Share and choose Add to Home Screen.</p><button class=primary onclick="installApp()">Install app</button><p>Open the app online once and check this tab for Offline ready before disconnecting.</p><details><summary>Storage, downloads and text source</summary><p>Text comes from <a href="https://github.com/jjkavalam/holy_bible" target="_blank" rel="noopener">jjkavalam / holy_bible</a>. This independent edition follows its chapter numbering. Esther 22 is empty in the source and is excluded.</p><p>Notes, highlights, bookmarks and progress stay in this browser. Clearing site data removes them. Audio needs internet.</p><label>Import holy_bible.json<input type=file accept=".json" onchange="if(this.files.length)loadBible(this.files[0])"></label><button class=plain onclick="loadBible()">Retry download</button></details></section>');statusBar();report()}
 function report(){if($('#report'))$('#report').textContent=failed?'Download failed. Check your connection or import holy_bible.json.':!full?'Downloading the Malayalam text…':stored&&shell?'All 73 books and the reader are saved for offline use.':stored?'Text saved. Waiting for the offline reader.':'Reading online. Storage is unavailable or full.'}
-async function installApp(){if(installEvent){let e=installEvent;installEvent=null;await e.prompt();return}panel('Install the reader','<p>Android or desktop Chrome — open the browser menu and choose Install app or Add to Home screen.</p><p>iPhone or iPad — in Safari, tap Share, then Add to Home Screen.</p><p>Open the installed app online once and wait for Offline ready.</p>')}
+async function installApp(){if(installEvent){let e=installEvent;installEvent=null;await e.prompt();return}panel('Install the reader','<p>Android or desktop Chrome — open the browser menu and choose Install app or Add to Home screen.</p><p>iPhone or iPad — in Safari, tap Share, then Add to Home Screen.</p><p>Open the installed app online once and check Instructions for Offline ready.</p><button class=plain onclick="offline()">Back to instructions</button>')}
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e})
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{shell=true;statusBar();report()}).catch(()=>{})
 async function loadBible(file){
@@ -272,7 +272,7 @@ boxStyle.textContent=`
 .boxActions button{min-height:46px}
 @media(prefers-reduced-motion:no-preference){#slip{animation:unroll .32s ease-out}@keyframes unroll{from{opacity:0;transform:translateY(10px)}}}
 @media(max-width:850px){.reading{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:10px 14px}
-.reading #sync{margin:0;justify-content:flex-start}
+
 .reading #resume button{width:100%;text-align:left}
 .reading #resume,.reading #count{padding-bottom:6px}
 .reading #count{justify-content:flex-end}
@@ -285,9 +285,18 @@ boxStyle.textContent=`
 @media(max-width:480px){.reading{grid-template-columns:1fr 1fr;gap:0 8px}
 .reading #resume{grid-column:1/-1;border-bottom:1px solid var(--edge);margin-bottom:6px}
 .reading #count{justify-content:flex-start;padding:0}
-.reading #sync{justify-content:flex-end;white-space:normal}
+
 .reading>button:last-child{grid-column:1/-1;justify-content:center;border-top:1px solid var(--edge);border-radius:0}
 .boxActions button{font-size:14px;padding-inline:10px}}
+`
+boxStyle.textContent+=`
+.reading{justify-content:space-between}
+.reading #count:last-child{border:0;grid-column:auto;justify-content:flex-end;width:auto;padding:0}
+.helpPanel{line-height:1.55}.helpPanel #sync{display:inline-flex;gap:8px;align-items:center;background:var(--soft);color:var(--green);padding:8px 12px;border-radius:10px}
+.helpPanel summary{cursor:pointer;padding:12px 0;color:var(--green)}
+@media(max-width:850px){.reading{grid-template-columns:minmax(0,1fr) auto;align-items:center}.reading #resume{grid-column:auto;margin:0;border:0;padding:0}.reading #count:last-child{justify-self:end}}
+@media(max-width:480px){.reading{padding:8px 12px}.reading #resume button{gap:7px}.reading #resume strong{font-size:15px}nav button{font-size:clamp(12px,3.3vw,13px);min-width:0}}
+@media(max-width:355px){.reading #resume svg{display:none}}
 `
 document.head.append(boxStyle)
 $('.reading').insertAdjacentHTML('afterend','<button class="promiseLaunch" onclick="openBox()"><span class="chest"></span><span><strong>Promise Box</strong><small>Pick a scroll for a Malayalam verse</small></span>'+icon('chevron-right')+'</button>')
