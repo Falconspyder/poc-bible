@@ -8,8 +8,8 @@ function card(i){
 let j=order.indexOf(i),[bg,fg]=palette[j%8].split(' '),sym='sprout mountain scroll-text footprints book-open-text sword scale wheat crown crown castle castle scroll scroll hammer brick-wall fish shield gem swords swords cloud-rain music lamp book-heart heart sun feather'.split(' ')[j]|| (i<4?'cross':i<27?'mail':'scroll-text')
 return '<button class=book onclick="chapters('+i+')"><span class=pic style="background:#'+bg+';color:#'+fg+'">'+icon(sym)+'</span><span><b lang=ml>'+name(i)+'</b><small>'+en(i)+' · '+books[i][2]+' ch.</small></span>'+icon('chevron-right')+'</button>'}
 function filter(f){document.querySelectorAll('.filters button').forEach((b,i)=>b.classList.toggle('selected',i===f));$('#library').innerHTML=order.filter(i=>!f||(f===1?i>=27:i<27)).map(card).join('');draw()}
-function panel(title,body){version++;m.innerHTML='<div class=row><h2>'+title+'</h2><button aria-label="Close" class=round onclick="m.close()">'+icon('x')+'</button></div>'+body;draw();if(!m.open)m.showModal();m.scrollTop=0}
-m.onclose=()=>{version++;m.innerHTML=''}
+function panel(title,body){stopTracking();version++;m.innerHTML='<div class=row><h2>'+title+'</h2><button aria-label="Close" class=round onclick="m.close()">'+icon('x')+'</button></div>'+body;draw();if(!m.open)m.showModal();m.scrollTop=0}
+m.onclose=()=>{stopTracking();version++;m.innerHTML=''}
 m.onclick=e=>{if(e.target===m&&e.clientX<m.getBoundingClientRect().left)m.close()}
 function settings(){panel('Reading settings','<div class=row><button class=plain onclick="resize(-2)">A−</button>Text size<button class=plain onclick="resize(2)">A+</button></div><p id=sample lang=ml style="font-size:'+size+'px">'+esc($('.quote').textContent)+'</p><button class=plain onclick="dark()">Switch light / dark mode</button>')}
 function resize(n){ls.size=size=Math.max(16,Math.min(34,size+n));$('#sample').style.fontSize=size+'px'}
@@ -92,15 +92,55 @@ function edit(k){
  $('#cancel').onclick=()=>read(...k.split(',').map(Number))
  $('#apply').onclick=()=>{let s=$('textarea').value.trim();if(s)notes[k]=s;else delete notes[k];if(color)colors[k]=color;else delete colors[k];save();$('#cancel').click()}
 }
+let tracking=null
+function stopTracking(){
+ if(!tracking)return
+ window.clearInterval(tracking.id)
+ tracking=null
+}
+function clockReset(){
+ if(tracking)tracking.since=null
+}
+window.addEventListener('blur',clockReset)
+window.addEventListener('focus',clockReset)
+window.addEventListener('pagehide',clockReset)
+document.addEventListener('visibilitychange',clockReset)
+function trackChapter(key,count){
+ const limit=Math.max(15,count*2)
+ const meter=$('#autoMeter')
+ if(done[key]&&stats().logged){meter.hidden=true;return}
+ const t=tracking={key,limit,elapsed:0,peak:0,since:null}
+ t.id=window.setInterval(updateReading,250)
+ updateReading()
+}
+function updateReading(){
+ const t=tracking
+ if(!t)return
+ if(!m.open||!$('#passage')){stopTracking();return}
+ if(document.hidden||!document.hasFocus()){clockReset();return}
+ const now=performance.now()
+ if(t.since!==null)t.elapsed+=Math.min(1,(now-t.since)/1000)
+ t.since=now
+ const box=$('#passage').getBoundingClientRect(),viewport=m.getBoundingClientRect()
+ if(!box.height)return
+ const edge=Math.min(viewport.top+m.clientTop+m.clientHeight,window.innerHeight)
+ t.peak=Math.max(t.peak,Math.min(1,(edge-box.top)/box.height))
+ const left=Math.max(0,Math.ceil(t.limit-t.elapsed))
+ $('#readProgress').value=t.peak
+ $('#readHint').textContent=Math.floor(100*t.peak)+'% viewed · '+(left?left+'s remaining':'Reach 90% to finish')
+ if(t.peak>=.9&&!left)complete(t.key,true)
+}
+m.addEventListener('scroll',updateReading,{passive:true})
+
 function read(i,c,v=0){
  const [b,t,n]=books[i],entry=cacheData[b+c],key=[i,c].join(',')
  if(!entry){pending=[i,c,v];panel(t+' '+c,'<p id=waiting>Loading the Malayalam text…</p>');if(!loading)loadBible();return}
  pending=null;state.last=key;save();statusBar()
  const [vs,a]=entry
- panel(t+' '+c,'<div class=row><button class=plain onclick="chapters('+i+')">Chapters</button><button class=plain onclick="readerSize(-2)">A−</button><button class=plain onclick="readerSize(2)">A+</button></div>'+(a?'<audio controls preload=none src="https://www.pocbible.com/audio/'+a+'"></audio>':'')+'<small>Tap a verse to highlight or write a note.</small>'+(v&&!vs[v]?'<p>Verse unavailable.</p>':'')+'<div id=passage lang=ml style="font-size:'+size+'px">'+Object.entries(vs).map(([j,s])=>{
+ panel(t+' '+c,'<div id=autoMeter><progress aria-label="Chapter viewed" id=readProgress max=1 value=0></progress><div id=readHint></div><div id=readResult role=status></div></div><div class=row><button class=plain onclick="chapters('+i+')">Chapters</button><button class=plain onclick="readerSize(-2)">A−</button><button class=plain onclick="readerSize(2)">A+</button></div>'+(a?'<audio controls preload=none src="https://www.pocbible.com/audio/'+a+'"></audio>':'')+'<small>Tap a verse to highlight or write a note.</small>'+(v&&!vs[v]?'<p>Verse unavailable.</p>':'')+'<div id=passage lang=ml style="font-size:'+size+'px">'+Object.entries(vs).map(([j,s])=>{
  let k=[i,c,j].join(',')
  return '<div class="verse '+(+j===v?'focus ':'')+(colors[k]||'')+'"><sup>'+j+'</sup><button class=line onclick="edit(\''+k+'\')">'+esc(s)+(notes[k]?'<small>✎ '+esc(notes[k])+'</small>':'')+'</button>'+bookmark(k)+'</div>'}).join('')+'</div><div class=row><button class=plain onclick="stepChapter('+i+','+c+',-1)" '+(i===27&&c===1?'disabled':'')+'>Previous</button><button id=done class=primary onclick="complete(\''+key+'\')">'+(done[key]?'✓ Read':'Mark read')+'</button><button class=plain onclick="stepChapter('+i+','+c+',1)" '+(i===26&&c===n?'disabled':'')+'>Next</button></div>'+footerScore(key))
- $('.focus')?.scrollIntoView({block:'center'})
+ $('.focus')?.scrollIntoView({block:'center'});trackChapter(key,Object.keys(vs).length)
 }
 function readerSize(n){ls.size=size=Math.max(16,Math.min(34,size+n));$('#passage').style.fontSize=size+'px'}
 function stepChapter(i,c,d){let j=order.indexOf(i);if(c+d<1)read(order[j-1],books[order[j-1]][2]);else if(c+d>books[i][2])read(order[j+1],1);else read(i,c+d)}
@@ -146,12 +186,13 @@ function scoreView(){
   return '<span class="'+(hit?'hit':'')+'" aria-label="'+date.toISOString().slice(0,10)+(hit?' read':' pending')+'">'+['Su','Mo','Tu','We','Th','Fr','Sa'][date.getUTCDay()]+'<b>'+(hit?'✓':date.getUTCDate())+'</b></span>'
  }).join('')
  const next=state.last||'27,1'
- panel('Reading streak','<div class="scorePair">'+counter(s)+'</div><div class="week">'+calendar+'</div><p><b>Best streak · '+s.best+' days</b></p><p>'+(s.logged?'Today’s reading is complete.':s.streak?'Read before midnight to keep your streak.':'Finish a chapter to start your streak.')+' '+goal+' more '+(goal===1?'day':'days')+' until your next 25-point bonus.</p><button class="primary" onclick="read('+next+')">'+(state.last?'Continue reading':'Start reading')+'</button><h3>How you earned your points</h3><div class="breakdown"><span>Unique chapters · '+s.n+' × 10</span><b>'+s.n*10+'</b><span>Reading days · '+s.days.length+' × 5</span><b>'+s.days.length*5+'</b><span>Seven-day bonuses · '+s.bonuses+' × 25</span><b>'+s.bonuses*25+'</b></div><p class="rules">Tap Mark read or Log reread at the end of a chapter. A reread counts toward your daily streak. Each chapter earns its 10 points once, even if you unmark it. Missing a local calendar day resets your streak. Your points and best streak stay saved in this browser.</p>')
+ panel('Reading streak','<div class="scorePair">'+counter(s)+'</div><div class="week">'+calendar+'</div><p><b>Best streak · '+s.best+' days</b></p><p>'+(s.logged?'Today’s reading is complete.':s.streak?'Read before midnight to keep your streak.':'Finish a chapter to start your streak.')+' '+goal+' more '+(goal===1?'day':'days')+' until your next 25-point bonus.</p><button class="primary" onclick="read('+next+')">'+(state.last?'Continue reading':'Start reading')+'</button><h3>How you earned your points</h3><div class="breakdown"><span>Unique chapters · '+s.n+' × 10</span><b>'+s.n*10+'</b><span>Reading days · '+s.days.length+' × 5</span><b>'+s.days.length*5+'</b><span>Seven-day bonuses · '+s.bonuses+' × 25</span><b>'+s.bonuses*25+'</b></div><p class="rules">Reach 90% of a chapter and keep it open in the foreground for 2 seconds per verse (at least 15 seconds). You can also tap Mark read or Log reread. A reread counts toward your daily streak. Each chapter earns its 10 points once, even if you unmark it. Missing a local calendar day resets your streak. Your points and best streak stay saved in this browser.</p>')
 }
 function footerScore(k){
  return '<div class="scoreFoot"><button class="plain" id="reRead" '+(stats().logged||!done[k]?'hidden':'')+' onclick="complete(\''+k+'\',true)">Log reread for today</button><button id="earned" role="status" onclick="scoreView()">🔥 '+stats().streak+' days · ⭐ '+stats().points+' points</button></div>'
 }
 function complete(k,reread=false){
+ stopTracking()
  const undo=done[k]&&!reread
  let result
  if(undo)delete done[k]
@@ -160,10 +201,23 @@ function complete(k,reread=false){
  $('#done').textContent=done[k]?'✓ Read':'Mark read'
  $('#reRead').hidden=!done[k]||stats().logged
  $('#earned').textContent=undo?'Unmarked · Points kept':(result.gain?'+'+result.gain+' points · ':'')+'🔥 '+result.streak+' day streak · ⭐ '+result.points
+ const meter=$('#autoMeter')
+ meter.hidden=false
+ $('#readProgress').hidden=undo
+ $('#readProgress').value=1
+ $('#readHint').textContent=''
+ $('#readResult').textContent=undo?'Unmarked · Automatic tracking paused for this visit':(reread&&result.gain===5?'Reading logged':'Chapter completed')+' · +'+result.gain+' points · 🔥 '+result.streak
  if(result?.gain)$('#earned').animate?.([{transform:'scale(.92)'},{transform:'scale(1)'}],{duration:230})
 }
 const scoreCSS=document.createElement('style')
 scoreCSS.textContent=`
+#autoMeter{position:sticky;top:0;z-index:2;padding:5px 0 9px;background:var(--card);box-shadow:0 -24px var(--card);font-size:14px;color:var(--green);text-align:center;line-height:1.5}
+#readProgress{height:6px;margin-bottom:5px;border:0;border-radius:8px;overflow:hidden;background:var(--soft)}
+#readProgress::-webkit-progress-bar{background:var(--soft)}
+#readProgress::-webkit-progress-value{background:var(--green)}
+#readProgress::-moz-progress-bar{background:var(--green)}
+#readResult{font-weight:600}
+
 #scoreBar,.scorePair{display:flex;align-items:stretch;background:var(--card);border:1px solid var(--edge);padding:10px 0;border-radius:16px;width:100%;gap:0;color:var(--ink);text-align:left}
 #scoreBar{margin-top:18px}
 #scoreBar:hover{border-color:var(--green)}
