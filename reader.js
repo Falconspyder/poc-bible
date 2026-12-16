@@ -99,12 +99,96 @@ function read(i,c,v=0){
  const [vs,a]=entry
  panel(t+' '+c,'<div class=row><button class=plain onclick="chapters('+i+')">Chapters</button><button class=plain onclick="readerSize(-2)">A−</button><button class=plain onclick="readerSize(2)">A+</button></div>'+(a?'<audio controls preload=none src="https://www.pocbible.com/audio/'+a+'"></audio>':'')+'<small>Tap a verse to highlight or write a note.</small>'+(v&&!vs[v]?'<p>Verse unavailable.</p>':'')+'<div id=passage lang=ml style="font-size:'+size+'px">'+Object.entries(vs).map(([j,s])=>{
  let k=[i,c,j].join(',')
- return '<div class="verse '+(+j===v?'focus ':'')+(colors[k]||'')+'"><sup>'+j+'</sup><button class=line onclick="edit(\''+k+'\')">'+esc(s)+(notes[k]?'<small>✎ '+esc(notes[k])+'</small>':'')+'</button>'+bookmark(k)+'</div>'}).join('')+'</div><div class=row><button class=plain onclick="stepChapter('+i+','+c+',-1)" '+(i===27&&c===1?'disabled':'')+'>Previous</button><button id=done class=primary onclick="complete(\''+key+'\')">'+(done[key]?'✓ Read':'Mark read')+'</button><button class=plain onclick="stepChapter('+i+','+c+',1)" '+(i===26&&c===n?'disabled':'')+'>Next</button></div>')
+ return '<div class="verse '+(+j===v?'focus ':'')+(colors[k]||'')+'"><sup>'+j+'</sup><button class=line onclick="edit(\''+k+'\')">'+esc(s)+(notes[k]?'<small>✎ '+esc(notes[k])+'</small>':'')+'</button>'+bookmark(k)+'</div>'}).join('')+'</div><div class=row><button class=plain onclick="stepChapter('+i+','+c+',-1)" '+(i===27&&c===1?'disabled':'')+'>Previous</button><button id=done class=primary onclick="complete(\''+key+'\')">'+(done[key]?'✓ Read':'Mark read')+'</button><button class=plain onclick="stepChapter('+i+','+c+',1)" '+(i===26&&c===n?'disabled':'')+'>Next</button></div>'+footerScore(key))
  $('.focus')?.scrollIntoView({block:'center'})
 }
 function readerSize(n){ls.size=size=Math.max(16,Math.min(34,size+n));$('#passage').style.fontSize=size+'px'}
 function stepChapter(i,c,d){let j=order.indexOf(i);if(c+d<1)read(order[j-1],books[order[j-1]][2]);else if(c+d>books[i][2])read(order[j+1],1);else read(i,c+d)}
-function complete(k){if(done[k])delete done[k];else done[k]=true;save();$('#done').textContent=done[k]?'✓ Read':'Mark read';statusBar()}
+const scoreKey='poc.rewards.v1'
+function ledger(){
+ const data=JSON.parse(ls.getItem(scoreKey)||'null')
+ return data||{days:{},chapters:{...done}}
+}
+if(!ls.getItem(scoreKey))ls.setItem(scoreKey,JSON.stringify(ledger()))
+function localDay(t=new Date()){return Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())/86400000}
+function stats(t=new Date(),data=ledger()){
+ const d=localDay(t),days=Object.keys(data.days).map(Number).sort((a,b)=>a-b)
+ let last=-Infinity,run=0,best=0,bonuses=0
+ for(const n of days){
+  if(n>d)break
+  run=n===last+1?run+1:1
+  if(run%7===0)bonuses++
+  best=Math.max(best,run);last=n
+ }
+ const streak=last>=d-1?run:0,logged=last===d,n=Object.keys(data.chapters).length
+ return {d,streak,best,logged,n,days,bonuses,points:10*n+5*days.length+25*bonuses,urgent:!logged&&streak>0&&t.getHours()>=20}
+}
+function earn(k,t=new Date()){
+ const data=ledger(),before=stats(t,data)
+ data.chapters[k]=true
+ data.days[before.d]??=k
+ ls.setItem(scoreKey,JSON.stringify(data))
+ const after=stats(t,data)
+ return {...after,gain:after.points-before.points}
+}
+function counter(s){
+ return '<span class="metric"><span class="badgeIcon">'+(s.urgent?'⏳':'🔥')+'</span><span><b>'+s.streak+'</b> day streak<small>'+(s.logged?'Today ✓':s.urgent?'Ends at midnight':s.streak?'Read today':'Start today')+'</small></span></span><span class="metric"><span class="badgeIcon">⭐</span><span><b>'+s.points.toLocaleString('en-IN')+'</b><small>Bible Points</small></span></span>'
+}
+function refreshScore(){
+ const s=stats()
+ $('#scoreBar').innerHTML=counter(s)
+ if($('#reRead'))$('#reRead').hidden=s.logged||!done[state.last]
+}
+function scoreView(){
+ const s=stats(),goal=7-s.streak%7
+ const calendar=Array.from({length:7},(_,j)=>{
+  const n=s.d-6+j,date=new Date(n*86400000),hit=s.days.includes(n)
+  return '<span class="'+(hit?'hit':'')+'" aria-label="'+date.toISOString().slice(0,10)+(hit?' read':' pending')+'">'+['Su','Mo','Tu','We','Th','Fr','Sa'][date.getUTCDay()]+'<b>'+(hit?'✓':date.getUTCDate())+'</b></span>'
+ }).join('')
+ const next=state.last||'27,1'
+ panel('Reading streak','<div class="scorePair">'+counter(s)+'</div><div class="week">'+calendar+'</div><p><b>Best streak · '+s.best+' days</b></p><p>'+(s.logged?'Today’s reading is complete.':s.streak?'Read before midnight to keep your streak.':'Finish a chapter to start your streak.')+' '+goal+' more '+(goal===1?'day':'days')+' until your next 25-point bonus.</p><button class="primary" onclick="read('+next+')">'+(state.last?'Continue reading':'Start reading')+'</button><h3>How you earned your points</h3><div class="breakdown"><span>Unique chapters · '+s.n+' × 10</span><b>'+s.n*10+'</b><span>Reading days · '+s.days.length+' × 5</span><b>'+s.days.length*5+'</b><span>Seven-day bonuses · '+s.bonuses+' × 25</span><b>'+s.bonuses*25+'</b></div><p class="rules">Tap Mark read or Log reread at the end of a chapter. A reread counts toward your daily streak. Each chapter earns its 10 points once, even if you unmark it. Missing a local calendar day resets your streak. Your points and best streak stay saved in this browser.</p>')
+}
+function footerScore(k){
+ return '<div class="scoreFoot"><button class="plain" id="reRead" '+(stats().logged||!done[k]?'hidden':'')+' onclick="complete(\''+k+'\',true)">Log reread for today</button><button id="earned" role="status" onclick="scoreView()">🔥 '+stats().streak+' days · ⭐ '+stats().points+' points</button></div>'
+}
+function complete(k,reread=false){
+ const undo=done[k]&&!reread
+ let result
+ if(undo)delete done[k]
+ else{result=earn(k);done[k]=true}
+ save();statusBar();refreshScore()
+ $('#done').textContent=done[k]?'✓ Read':'Mark read'
+ $('#reRead').hidden=!done[k]||stats().logged
+ $('#earned').textContent=undo?'Unmarked · Points kept':(result.gain?'+'+result.gain+' points · ':'')+'🔥 '+result.streak+' day streak · ⭐ '+result.points
+ if(result?.gain)$('#earned').animate?.([{transform:'scale(.92)'},{transform:'scale(1)'}],{duration:230})
+}
+const scoreCSS=document.createElement('style')
+scoreCSS.textContent=`
+#scoreBar,.scorePair{display:flex;align-items:stretch;background:var(--card);border:1px solid var(--edge);padding:10px 0;border-radius:16px;width:100%;gap:0;color:var(--ink);text-align:left}
+#scoreBar{margin-top:18px}
+#scoreBar:hover{border-color:var(--green)}
+#scoreBar+.hero{margin-top:14px}
+.metric{flex:1;display:flex;align-items:center;justify-content:center;gap:10px;font-size:15px;line-height:1.35}
+.metric+.metric{border-left:1px solid var(--edge)}
+.metric b{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.metric small{margin:0;font-size:14px}
+.badgeIcon{font-size:26px}
+.week{display:grid;grid-template-columns:repeat(7,1fr);margin:24px 0;text-align:center;color:var(--muted);font-size:14px}
+.week b{display:grid;place-items:center;border-radius:50%;margin:8px auto 0;width:32px;height:32px;background:var(--soft)}
+.week .hit b{background:#ffcf83;color:#603104}
+.week span:last-child b{outline:2px solid var(--green)}
+.breakdown{display:grid;grid-template-columns:1fr auto;gap:12px;color:var(--green)}
+.rules{font-size:14px;line-height:1.6;color:var(--muted)}
+.scoreFoot{display:flex;flex-wrap:wrap;justify-content:center;margin-top:12px;gap:6px}
+#earned{color:var(--green);padding:6px 10px;line-height:1.5}
+@media(max-width:440px){.metric{gap:5px;font-size:14px}.badgeIcon{font-size:21px}.metric b{font-size:18px}.metric small{font-size:13px}.week b{width:28px;height:28px}}
+`
+document.head.append(scoreCSS)
+$('.hero').insertAdjacentHTML('beforebegin','<button id="scoreBar" onclick="scoreView()"></button>')
+refreshScore()
+window.addEventListener('focus',refreshScore)
+window.addEventListener('storage',e=>{if(e.key===scoreKey)refreshScore()})
+window.setInterval(()=>{refreshScore();if($('.scorePair'))scoreView()},60000)
 const now=new Date(),day=Math.floor(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/86400000),daily=[[49,23,1],[10,4,13],[3,1,1],[27,1,1],[49,23,3],[3,3,16],[28+27,41,10],[3,1,5],[49,1,2],[49,23,6],[10,4,4],[3,1,14],[27,1,3],[10,4,6],[49,23,4],[10,4,7],[3,3,17],[49,1,3],[27,1,27],[10,4,19],[49,23,2]],pick=daily[((day-20802)%daily.length+daily.length)%daily.length]
 function hero(){let [i,c,v]=pick;$('.quote').textContent=cacheData[books[i][0]+c][0][v];$('.ref').textContent=name(i)+' '+c+':'+v;$('.actions').innerHTML='<button class=primary onclick="read('+i+','+c+')">'+icon('book-open')+'Read chapter</button>'+bookmark(pick.join(','))+'<button class=round aria-label="Share verse" onclick="shareIt()">'+icon('share-2')+'</button>';draw()}
 async function shareIt(){let [i,c,v]=pick,text=$('.quote').textContent+' — '+$('.ref').textContent+' '+location.href.split('#')[0]+'#verse='+pick.join(',');try{if(navigator.share)return await navigator.share({text});await navigator.clipboard.writeText(text);$('#notice').textContent='Verse copied';setTimeout(()=>$('#notice').textContent='',2000)}catch(e){if(e.name!=='AbortError')prompt('Copy verse',text)}}

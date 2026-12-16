@@ -1,4 +1,4 @@
-const id='poc-shell-20261215-3'
+const id='poc-shell-20261216-4'
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(id)
  await cache.addAll(['./','./index.html','./reader.js','./manifest.webmanifest','./logo.svg'].map(path=>new Request(new URL(path,self.registration.scope),{cache:'reload'})))
